@@ -3,7 +3,8 @@
 var CFG=window.HOLIX||{};
 var $=function(s,r){return (r||document).querySelector(s)};
 var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
-var reduce=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+var reduce=!!CFG.respectReducedMotion&&window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+if(reduce)document.documentElement.classList.add('calm');
 var fine=window.matchMedia('(hover:hover)').matches;
 
 /* year + socials */

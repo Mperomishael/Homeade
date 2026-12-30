@@ -217,7 +217,7 @@ h1,h2,h3{font-weight:700;letter-spacing:-.055em;line-height:.92}
  .hero-soc{display:none}
  .menu-foot{flex-direction:column;gap:14px}
 }
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+.calm *,.calm *::before,.calm *::after{animation:none!important;transition:none!important}.calm{scroll-behavior:auto}
 @media(max-width:860px){
  .row .pill{font-size:0;padding:9px 16px}
  .row .pill:before{content:"Join";font-size:.8rem}
