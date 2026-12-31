@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hólix Sports Ecosystem — Member profile</title>
+<meta name="description" content="A member profile on Hólix, the multi-sport ecosystem that discovers, develops and connects sporting talent across Nigeria.">
+<meta property="og:title" content="Hólix Sports Ecosystem — Member profile">
+<meta property="og:description" content="Every Talent Deserves a Stage.">
+<meta property="og:image" content="/media/explainer_poster.jpg">
+<meta name="theme-color" content="#1c2049">
+<link rel="icon" href="/img/logo.png">
+<link rel="stylesheet" href="/member.css">
+</head>
+<body>
+<header class="mh">
+  <a href="/" class="mlogo" aria-label="Hólix home"><img src="/img/logo.png" alt="Hólix Sports Ecosystem"></a>
+  <div class="mh-r"><a class="btn w s" href="/#join" id="joinbtn">Join Hólix</a></div>
+</header>
+
+<main class="wrap pub">
+  <div id="loading" class="state">Loading profile…</div>
+
+  <div id="nf" class="state" hidden>
+    <h1>Profile <em>not found.</em></h1>
+    <p>This link may be wrong, or the member has made their profile private.</p>
+    <a class="btn" href="/">Go to Hólix</a>
+  </div>
+
+  <section id="prof" hidden>
+    <div class="card pcard">
+      <div id="avwrap"></div>
+      <div>
+        <div class="pname" id="pname"></div>
+        <div id="chips"></div>
+        <p class="meta" id="pmeta"></p>
+        <p class="bio" id="pbio"></p>
+      </div>
+    </div>
+    <div class="card" style="text-align:center">
+      <h2>Every talent deserves a stage.</h2>
+      <p class="sub" style="margin:0 auto 18px">Hólix is a multi-sport ecosystem that discovers, develops and connects sporting talent across Nigeria.</p>
+      <div class="row" style="justify-content:center"><a class="btn" href="/#join" id="cta">Join Hólix</a><a class="btn ghost" href="/" >Learn more</a></div>
+    </div>
+  </section>
+</main>
+<footer class="mfoot">© <span id="yr"></span> Hólix Sports Ecosystem · @sheisholix · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+
+<script src="/config.js"></script>
+<script src="/vendor/supabase.js"></script>
+<script src="/profile.js"></script>
+</body>
+</html>

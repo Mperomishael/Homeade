@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your dashboard — Hólix Sports Ecosystem</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1c2049">
+<link rel="icon" href="/img/logo.png">
+<link rel="stylesheet" href="/member.css">
+</head>
+<body>
+<header class="mh">
+  <a href="/" class="mlogo" aria-label="Hólix home"><img src="/img/logo.png" alt="Hólix Sports Ecosystem"></a>
+  <div class="mh-r">
+    <a class="btn w s" href="/">Home</a>
+    <button class="btn ghost s" id="signout" type="button" hidden>Sign out</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="loading" class="state">Loading your Hólix…</div>
+
+  <div id="nosess" class="state" hidden>
+    <h1>Sign in to <em>continue.</em></h1>
+    <p id="nosessmsg">Join Hólix with your Google account to get your dashboard and public profile link.</p>
+    <a class="btn" href="/#join">Join Hólix</a>
+  </div>
+
+  <!-- profile form: first-time setup and editing -->
+  <section id="onboard" hidden>
+    <div class="hero">
+      <img class="stk" src="/img/v_sprint.png" alt="">
+      <h1 id="formtitle">Let's set up <em>your profile.</em></h1>
+      <p class="sub" id="formsub">One minute. This is what people see when they open your Hólix link.</p>
+    </div>
+    <form class="card form" id="pf" novalidate>
+      <div class="f"><label for="f_name">Full name</label><input id="f_name" type="text" maxlength="120" autocomplete="name" required></div>
+      <div class="f"><label for="f_user">Your Hólix link</label>
+        <div class="pre"><span id="prefix">holix.com.ng/u/</span><input id="f_user" type="text" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false" required></div>
+        <p class="hint">Letters, numbers and underscores. 3 to 30 characters.</p></div>
+      <div class="two">
+        <div class="f"><label for="f_role">I am a…</label>
+          <select id="f_role" required><option value="">Choose one</option><option>Athlete</option><option>Coach</option><option>Federation</option><option>Club or scout</option><option>Videographer</option><option>Photographer</option><option>Nutritionist</option><option>Event organizer</option><option>Fan or supporter</option><option>Other</option></select></div>
+        <div class="f"><label for="f_sport">Main sport</label><input id="f_sport" type="text" maxlength="60" placeholder="Optional"></div>
+      </div>
+      <div class="two">
+        <div class="f"><label for="f_loc">Location</label><input id="f_loc" type="text" maxlength="80" placeholder="City, State (optional)" autocomplete="address-level2"></div>
+        <div class="f"><label for="f_phone">WhatsApp number</label><input id="f_phone" type="tel" maxlength="30" placeholder="Optional" autocomplete="tel"><p class="hint">Private. It is never shown on your profile.</p></div>
+      </div>
+      <div class="f"><label for="f_bio">Short bio <span class="cnt" id="cnt">0/300</span></label><textarea id="f_bio" maxlength="300" placeholder="Tell people who you are and what you do (optional)"></textarea></div>
+      <div class="f"><label class="chk"><input id="f_pub" type="checkbox" checked><span>Show my profile page to anyone with my link</span></label></div>
+      <div class="row"><button class="btn" id="save" type="submit">Create my profile</button><button class="btn ghost" id="cancel" type="button" hidden>Cancel</button></div>
+      <p class="msg" id="fmsg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section id="dash" hidden>
+    <div class="hero">
+      <img class="stk" src="/img/v_captain.png" alt="">
+      <h1 id="hey">Hey.</h1>
+      <p class="sub">This is your Hólix dashboard.</p>
+    </div>
+
+    <div class="card pcard">
+      <div id="avwrap"></div>
+      <div>
+        <div class="pname" id="pname"></div>
+        <div id="chips"></div>
+        <p class="meta" id="pmeta"></p>
+        <p class="bio" id="pbio"></p>
+        <div class="row"><button class="btn w s" id="edit" type="button">Edit profile</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Your public link</h2>
+      <div class="linkbox"><div class="url" id="purl"></div><button class="btn s" id="copy" type="button">Copy link</button><a class="btn ghost s" id="view" href="#" target="_blank" rel="noopener">View</a></div>
+      <p class="note" id="vnote"></p>
+    </div>
+
+    <div class="card">
+      <h2>Coming to Hólix</h2>
+      <div class="tiles">
+        <div class="tile"><span class="chip o">Soon</span><b>Showcase your journey</b><p>Document your progress so people can follow it.</p></div>
+        <div class="tile"><span class="chip o">Soon</span><b>Message people</b><p>Reach athletes, coaches, clubs and scouts directly.</p></div>
+        <div class="tile"><span class="chip o">Soon</span><b>Get discovered</b><p>Be seen by federations, clubs and scouts.</p></div>
+      </div>
+    </div>
+    <p class="danger"><button id="del" type="button">Delete my profile</button></p>
+  </section>
+</main>
+<footer class="mfoot">© <span id="yr"></span> Hólix Sports Ecosystem · @sheisholix · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/config.js"></script>
+<script src="/vendor/supabase.js"></script>
+<script src="/dashboard.js"></script>
+</body>
+</html>

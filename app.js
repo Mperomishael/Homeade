@@ -71,48 +71,36 @@ $$('.words').forEach(function(p){
   p.innerHTML=txt.map(function(w){var c=w.toLowerCase().replace(/[^a-zé]/g,'');return '<span class="w'+(hl[c]?' hl':'')+'">'+w+'</span>'}).join(' ');
 });
 
-/* waitlist: Google sign-in (Supabase Auth) -> /api/join saves the row and sends the welcome email */
-var roleSel=$('#wlrole'),gbtn=$('#gbtn'),msg=$('#wlmsg'),step1=$('#wlstep1'),done=$('#wldone'),joining=false;
+/* join: Google sign-in (Supabase Auth) -> /dashboard (profile setup happens there) */
+var roleSel=$('#wlrole'),gbtn=$('#gbtn'),msg=$('#wlmsg'),step1=$('#wlstep1'),done=$('#wldone');
 function say(t,c){msg.textContent=t;msg.className='msg '+(c||'')}
 var sb=null;
 try{if(!CFG.preview&&window.supabase&&CFG.supabaseUrl&&CFG.supabaseAnonKey)sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{flowType:'pkce',detectSessionInUrl:true,persistSession:true,autoRefreshToken:true}})}catch(e){}
-function savePending(){try{localStorage.setItem('holix_pending',JSON.stringify({role:roleSel.value,sport:$('#wlsport').value.trim(),phone:$('#wlphone').value.trim()}))}catch(e){}}
-function readPending(){try{return JSON.parse(localStorage.getItem('holix_pending')||'{}')}catch(e){return {}}}
-function showDone(name,email,avatar,emailed){
+function savePending(){try{if(roleSel&&roleSel.value)localStorage.setItem('holix_pending',JSON.stringify({role:roleSel.value}));else localStorage.removeItem('holix_pending')}catch(e){}}
+var topPill=document.querySelector('.top-r .pill');
+function showIn(session){
+  var md=((session||{}).user||{}).user_metadata||{},first=(md.full_name||md.name||'').split(' ')[0],a=md.avatar_url||md.picture,av=$('#wlav');
   step1.hidden=true;done.hidden=false;
-  var first=(name||'').split(' ')[0];
-  $('#wlhi').textContent=first?("You're on the list, "+first+"."):"You're on the list.";
-  $('#wlsub').textContent=emailed===false?"You're in. We couldn't send the welcome email just now, but we'll be in touch at "+email+".":"Your welcome email is on its way to "+email+". Check your inbox, and your spam or promotions folder just in case.";
-  var av=$('#wlav');if(avatar){av.src=avatar;av.hidden=false}
+  $('#wlhi').textContent=first?('Welcome back, '+first+'.'):'Welcome back.';
+  if(a&&av){av.src=a;av.hidden=false}
+  if(topPill){topPill.textContent='Dashboard';topPill.setAttribute('href','/dashboard')}
 }
-function showStep1(){done.hidden=true;step1.hidden=false;gbtn.disabled=false}
-function finishJoin(session){
-  if(joining||!session)return;joining=true;
-  var u=session.user||{},md=u.user_metadata||{};
-  fetch(CFG.api||'api/join',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify(readPending())})
-  .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})})
-  .then(function(x){
-    if(x.ok){try{localStorage.removeItem('holix_pending')}catch(e){}showDone(x.j.name||md.full_name||md.name,x.j.email||u.email,md.avatar_url||md.picture,x.j.emailed);
-      if(location.search.indexOf('code=')>-1||readFlag()){var w=$('#waitlist');if(w)w.scrollIntoView()}}
-    else{step1.hidden=false;done.hidden=true;gbtn.disabled=false;say(x.j.error||'Something went wrong. Please try again.','err')}
-  })
-  .catch(function(){step1.hidden=false;done.hidden=true;gbtn.disabled=false;say('Network problem. Please check your connection and try again.','err')})
-  .then(function(){joining=false});
+function showOut(){
+  done.hidden=true;step1.hidden=false;gbtn.disabled=false;
+  if(topPill){topPill.textContent='Join Hólix';topPill.setAttribute('href','#join')}
 }
-function readFlag(){try{var v=sessionStorage.getItem('holix_flow');sessionStorage.removeItem('holix_flow');return !!v}catch(e){return false}}
 gbtn.addEventListener('click',function(){
-  if(!roleSel.value)return say('Please choose who you are first.','err');
   say('');savePending();gbtn.disabled=true;
-  if(CFG.preview){setTimeout(function(){showDone('Demo Athlete','you@gmail.com','',true)},700);return}
+  if(CFG.preview){gbtn.disabled=false;return say('This is a preview. Sign-in works on the live site.','err')}
   if(!sb){gbtn.disabled=false;return say("Sign-in isn't set up yet. Please try again soon.",'err')}
-  try{sessionStorage.setItem('holix_flow','1')}catch(e){}
-  sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+'/',queryParams:{prompt:'select_account'}}})
+  sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+'/dashboard',queryParams:{prompt:'select_account'}}})
    .then(function(r){if(r&&r.error){gbtn.disabled=false;say(r.error.message||'Could not start Google sign-in.','err')}});
 });
-$('#wlout').addEventListener('click',function(){if(sb)sb.auth.signOut();showStep1()});
+$('#wlout').addEventListener('click',function(){if(sb)sb.auth.signOut();showOut()});
 if(sb){
-  sb.auth.getSession().then(function(r){if(r.data&&r.data.session)finishJoin(r.data.session)});
-  sb.auth.onAuthStateChange(function(ev,s){if(ev==='SIGNED_IN'&&s)finishJoin(s)});
+  var fromGoogle=location.search.indexOf('code=')>-1;
+  sb.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s){if(fromGoogle){location.replace('/dashboard');return}showIn(s)}});
+  sb.auth.onAuthStateChange(function(ev,s){if(ev==='SIGNED_IN'&&s&&fromGoogle)location.replace('/dashboard')});
 }
 
 /* rows: filter + peek sticker */
