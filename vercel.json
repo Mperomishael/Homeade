@@ -1,1 +1,1 @@
-{"cleanUrls":true,"rewrites":[{"source":"/u/:username","destination":"/profile"}]}
+{"cleanUrls":true,"rewrites":[{"source":"/u/:username","destination":"/api/u?username=:username"}]}
