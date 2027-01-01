@@ -44,3 +44,15 @@ Open the site, press Continue with Google, finish your profile. You should land 
 - Social icons: paste profile links into `config.js` to switch them on.
 - `respectReducedMotion` in `config.js`: false = animations always play, even when a phone has Reduce motion on.
 - The old `waitlist` table from the first version is no longer used.
+
+
+## Payments (Paystack)
+Uploads and adverts are paid. Set these in Vercel, Settings, Environment Variables (then redeploy):
+- `PAYSTACK_SECRET_KEY` (secret, from Paystack Dashboard, Settings, API Keys & Webhooks. Never put it in the repo or chat)
+- `SUPABASE_SERVICE_ROLE_KEY` (secret)
+- `PRICE_UPLOAD_NGN` (whole naira, required; payments stay closed until it is set)
+- `PRICE_REPLACE_NGN` (default 1000) and `PRICE_ADVERT_NGN` (default 2000)
+- `SITE_URL` (https://holix.vercel.app now, https://holix.com.ng later)
+
+In Paystack, set the webhook URL to `https://<your site>/api/paystack-webhook` and set the business name to "Hólix Sports Ecosystem" (that is the name members see at checkout).
+Until payments are open, unlock a member by hand: `select public.grant_upload('their_username');` in the Supabase SQL Editor.

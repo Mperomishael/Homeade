@@ -312,3 +312,112 @@ revoke execute on function public.expire_adverts() from public, anon, authentica
 --   on conflict (user_id) do update set plan = 'premium', video_limit = 10;
 -- To read help messages:
 --   select created_at, kind, subject, message from public.support_tickets order by created_at desc;
+
+
+-- =====================================================================================================
+-- PART 3 (1 Jan): uploads are for PAYING members only. Paystack payments.
+-- Run the whole file again in the SQL Editor (safe to repeat).
+-- =====================================================================================================
+
+-- Every video upload uses one "upload credit". A credit is created by a verified payment (or by you, below).
+-- Nobody has credits by default, so nobody can upload until they pay or you unlock them.
+alter table public.member_plan add column if not exists upload_credits int not null default 0;
+
+create or replace function public.enforce_video_limit() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare lim int; cr int; cnt int;
+begin
+  select video_limit, upload_credits into lim, cr from public.member_plan where user_id = new.user_id for update;
+  if not found or cr <= 0 then
+    raise exception 'UPLOAD_LOCKED: uploading a video needs a payment.' using errcode = 'P0001';
+  end if;
+  select count(*) into cnt from public.videos where user_id = new.user_id;
+  if cnt >= lim then
+    raise exception 'VIDEO_LIMIT: one highlight video per member. Use Change video instead.' using errcode = 'P0001';
+  end if;
+  update public.member_plan set upload_credits = upload_credits - 1 where user_id = new.user_id;
+  return new;
+end $$;
+
+-- Storage is locked the same way: no credit, no file. (At most 3 files in a member's folder, so a paid member cannot pile up junk.)
+drop policy if exists "videos own insert" on storage.objects;
+create policy "videos own insert" on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'videos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and exists (select 1 from public.member_plan mp where mp.user_id = (select auth.uid()) and mp.upload_credits > 0)
+    and (select count(*) from storage.objects o where o.bucket_id = 'videos' and (storage.foldername(o.name))[1] = (select auth.uid())::text) < 3
+  );
+
+-- Change video (costs one credit): swaps the old video for the new one in a single step.
+create or replace function public.swap_video(p_old uuid, p_path text, p_size bigint, p_dur numeric) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := (select auth.uid()); nid uuid; oldp text;
+begin
+  if uid is null then raise exception 'NOT_SIGNED_IN'; end if;
+  select path into oldp from public.videos where id = p_old and user_id = uid;
+  if oldp is null then raise exception 'NO_VIDEO'; end if;
+  if p_path not like uid::text || '/%' then raise exception 'BAD_PATH'; end if;
+  perform 1 from public.member_plan where user_id = uid and upload_credits > 0;
+  if not found then raise exception 'UPLOAD_LOCKED: changing a video needs a payment.' using errcode = 'P0001'; end if;
+  delete from public.videos where id = p_old;
+  insert into public.videos (user_id, path, size_bytes, duration_s) values (uid, p_path, p_size, p_dur) returning id into nid;
+  return nid;
+end $$;
+revoke execute on function public.swap_video(uuid, text, bigint, numeric) from public, anon;
+grant execute on function public.swap_video(uuid, text, bigint, numeric) to authenticated;
+
+-- Payments (only the server writes here; members cannot touch this table).
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  reference text not null unique,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  purpose text not null check (purpose in ('upload','replace','advert')),
+  amount_ngn int not null,
+  status text not null default 'pending' check (status in ('pending','paid','failed')),
+  created_at timestamptz not null default now(),
+  paid_at timestamptz
+);
+alter table public.payments enable row level security;
+revoke all on public.payments from anon, authenticated;
+
+-- Called by the server after Paystack confirms a payment. Safe to call twice: it only applies once.
+create or replace function public.fulfil_payment(p_ref text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare pay record;
+begin
+  update public.payments set status = 'paid', paid_at = now() where reference = p_ref and status = 'pending' returning * into pay;
+  if not found then return 'already'; end if;
+  if pay.purpose in ('upload','replace') then
+    insert into public.member_plan (user_id, upload_credits) values (pay.user_id, 1)
+    on conflict (user_id) do update set upload_credits = public.member_plan.upload_credits + 1;
+  elsif pay.purpose = 'advert' then
+    if exists (select 1 from public.adverts where user_id = pay.user_id and status = 'active') then
+      update public.adverts set ends_at = greatest(ends_at, now()) + interval '30 days', paid_ref = p_ref where user_id = pay.user_id and status = 'active';
+    elsif exists (select 1 from public.adverts where user_id = pay.user_id and status = 'awaiting_payment') then
+      update public.adverts set status = 'active', starts_at = now(), ends_at = now() + interval '30 days', paid_ref = p_ref where user_id = pay.user_id and status = 'awaiting_payment';
+    else
+      insert into public.adverts (user_id, status, starts_at, ends_at, paid_ref, amount_ngn) values (pay.user_id, 'active', now(), now() + interval '30 days', p_ref, pay.amount_ngn);
+    end if;
+  end if;
+  return 'paid:' || pay.purpose;
+end $$;
+revoke execute on function public.fulfil_payment(text) from public, anon, authenticated;
+
+-- Unlock a member by hand (for example after a bank transfer, or for your own Hólix account). SQL Editor only.
+create or replace function public.grant_upload(p_username text, p_credits int default 1) returns text
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid;
+begin
+  select id into uid from public.profiles where username = lower(p_username);
+  if uid is null then return 'No member with that username'; end if;
+  insert into public.member_plan (user_id, upload_credits) values (uid, p_credits)
+  on conflict (user_id) do update set upload_credits = public.member_plan.upload_credits + p_credits;
+  return 'Gave ' || p_credits || ' upload credit(s) to ' || p_username;
+end $$;
+revoke execute on function public.grant_upload(text, int) from public, anon, authenticated;
+
+-- Unlock someone:                 select public.grant_upload('their_username');
+-- Unlock with 3 credits:          select public.grant_upload('their_username', 3);
+-- See payments:                   select created_at, reference, purpose, amount_ngn, status from public.payments order by created_at desc;
+-- Members who already uploaded a video before this lock keep it; they need a payment to change it.

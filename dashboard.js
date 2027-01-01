@@ -5,7 +5,7 @@
   var USER_RE = /^[a-z0-9_]{3,30}$/;
   var sb = null;
   try { if (window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey) sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } }); } catch (e) {}
-  var S = { session: null, user: null, profile: null, phone: '', editing: false, userTouched: false, videos: [], limit: 1, advert: null, premAsked: false, busy: false };
+  var S = { session: null, user: null, profile: null, phone: '', editing: false, userTouched: false, videos: [], limit: 1, advert: null, premAsked: false, busy: false, credits: 0, swap: false, open: false, prices: { upload: null, replace: 1000, advert: CFG.advertPrice || 2000 } };
   var M = window.HolixMedia || {};
   function soft(p) { return Promise.resolve(p).then(function (r) { return r && !r.error ? r : { data: null }; }, function () { return { data: null }; }); }
   $('#yr').textContent = new Date().getFullYear();
@@ -36,25 +36,27 @@
       var s = r.data && r.data.session;
       if (!s) return show('nosess');
       S.session = s; S.user = s.user;
+      var qs = new URLSearchParams(location.search); S.payRef = qs.get('reference') || qs.get('trxref') || '';
       try { history.replaceState({}, '', '/dashboard'); } catch (e) {}
       load();
     }).catch(function () { show('nosess'); });
   }
   function load() {
     var uid = S.user.id;
+    fetch('/api/pay').then(function (r) { return r.json(); }).then(function (j) { S.open = !!j.open; if (j.prices) { S.prices = j.prices; } if (S.profile) { renderVideo(); renderAdvert(); } }).catch(function () {});
     Promise.all([
       sb.from('profiles').select('*').eq('id', uid).maybeSingle(),
       sb.from('member_private').select('phone').eq('user_id', uid).maybeSingle(),
       soft(sb.from('videos').select('id,path,title,size_bytes,duration_s,like_count,created_at').eq('user_id', uid).order('created_at', { ascending: false })),
-      soft(sb.from('member_plan').select('video_limit').eq('user_id', uid).maybeSingle()),
+      soft(sb.from('member_plan').select('video_limit,upload_credits').eq('user_id', uid).maybeSingle()),
       soft(sb.from('adverts').select('id,status,starts_at,ends_at').eq('user_id', uid).in('status', ['awaiting_payment', 'active']).maybeSingle()),
       soft(sb.from('premium_requests').select('user_id').eq('user_id', uid).maybeSingle())
     ]).then(function (r) {
       if (r[0].error) throw r[0].error;
       S.profile = r[0].data || null; S.phone = (r[1].data && r[1].data.phone) || '';
-      S.videos = r[2].data || []; S.limit = (r[3].data && r[3].data.video_limit) || 1;
+      S.videos = r[2].data || []; S.limit = (r[3].data && r[3].data.video_limit) || 1; S.credits = (r[3].data && r[3].data.upload_credits) || 0;
       S.advert = r[4].data || null; S.premAsked = !!r[5].data;
-      if (S.profile) renderDash(); else openForm(false);
+      if (S.profile) { renderDash(); afterPayment(); } else openForm(false);
     }).catch(function () { $('#nosessmsg').textContent = 'We could not load your profile. Please refresh and try again.'; show('nosess'); });
   }
 
@@ -167,11 +169,17 @@
 
   /* ---------- highlight video ---------- */
   function vsay(t, c) { var m = $('#vmsg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function naira(n) { return '₦' + Number(n).toLocaleString('en-NG'); }
   function renderVideo() {
-    var has = S.videos.length > 0, full = S.videos.length >= S.limit;
-    $('#vnone').hidden = full || S.busy; $('#vbusy').hidden = !S.busy;
-    $('#vhave').hidden = !has || S.busy; $('#vprem').hidden = !full || S.busy;
+    var has = S.videos.length > 0, full = S.videos.length >= S.limit, unlocked = S.credits > 0;
+    $('#vlock').hidden = has || unlocked || S.busy;
+    $('#vnone').hidden = has || !unlocked || S.busy; $('#vbusy').hidden = !S.busy;
+    $('#vhave').hidden = !has || S.busy; $('#vprem').hidden = !has || S.busy;
     $('#premask').disabled = S.premAsked; $('#premask').textContent = S.premAsked ? "You're on the list" : 'Notify me';
+    var up = S.prices.upload;
+    $('#unlock').textContent = S.open && up ? 'Unlock video upload · ' + naira(up) : 'Unlock video upload';
+    $('#lockmsg').textContent = S.open && up ? 'One payment, paid securely with Paystack. Your video stays as long as your account exists.' : 'Payments open very soon. Need it sooner? Send us a message in Help below and we will unlock you.';
+    $('#vchange').textContent = unlocked ? 'Replace video' : 'Change video · ' + naira(S.prices.replace || 1000);
     if (has) {
       var v = S.videos[0], pl = $('#vplayer'), u = M.videoUrl(v.path);
       if (pl.getAttribute('data-src') !== u) { pl.setAttribute('data-src', u); pl.src = u; }
@@ -179,6 +187,45 @@
       $('#vwatch').href = '/watch?v=' + encodeURIComponent(v.id);
     }
   }
+  function refreshVideos() {
+    var uid = S.user.id;
+    return Promise.all([
+      soft(sb.from('videos').select('id,path,title,size_bytes,duration_s,like_count,created_at').eq('user_id', uid).order('created_at', { ascending: false })),
+      soft(sb.from('member_plan').select('video_limit,upload_credits').eq('user_id', uid).maybeSingle())
+    ]).then(function (r) { S.videos = r[0].data || []; S.limit = (r[1].data && r[1].data.video_limit) || 1; S.credits = (r[1].data && r[1].data.upload_credits) || 0; renderVideo(); });
+  }
+  // start a Paystack checkout (the price is decided by the server)
+  function pay(purpose, onClosed) {
+    return fetch('/api/pay', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.session.access_token }, body: JSON.stringify({ purpose: purpose }) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
+      .then(function (x) {
+        if (x.status === 200 && x.j.url) { location.href = x.j.url; return; }
+        if (x.status === 503) return onClosed && onClosed();
+        toast(x.j && x.j.error ? x.j.error : 'Could not start the payment.');
+      }).catch(function () { toast('Could not reach the payment service. Please try again.'); });
+  }
+  function afterPayment() {
+    if (!S.payRef) return;
+    var ref = S.payRef; S.payRef = '';
+    toast('Checking your payment…');
+    fetch('/api/pay-verify?ref=' + encodeURIComponent(ref), { headers: { Authorization: 'Bearer ' + S.session.access_token } })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (j.status === 'paid') {
+          toast(j.purpose === 'advert' ? 'Payment received. Your advert is live.' : 'Payment received. You can upload your video now.');
+          return Promise.all([refreshVideos(), sb.from('adverts').select('id,status,starts_at,ends_at').eq('user_id', S.user.id).in('status', ['awaiting_payment', 'active']).maybeSingle().then(function (r) { S.advert = r.data || null; renderAdvert(); })]);
+        }
+        toast(j.status === 'failed' ? 'The payment did not go through. You were not charged.' : 'We have not received that payment yet. It will unlock automatically when it arrives.');
+      }).catch(function () { toast('Could not check the payment. Please refresh in a minute.'); });
+  }
+  $('#unlock').addEventListener('click', function () {
+    if (!S.open || !S.prices.upload) return toast('Payments open very soon. Send us a message in Help below and we will unlock you.');
+    this.disabled = true; var b = this; pay('upload', function () { toast('Payments open very soon.'); }).then(function () { b.disabled = false; });
+  });
+  $('#vchange').addEventListener('click', function () {
+    if (S.credits > 0) { S.swap = true; vsay(''); return $('#vfile').click(); }
+    if (!S.open) return toast('Payments open very soon. Send us a message in Help below to change your video.');
+    pay('replace');
+  });
   $('#vpick').addEventListener('click', function () { vsay(''); $('#vfile').click(); });
   $('#vfile').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = ''; if (!f || S.busy) return;
@@ -187,23 +234,26 @@
     M.shrinkVideo(f, { onProgress: function (p) { $('#vbar').style.width = Math.max(2, Math.round(p * 90)) + '%'; $('#vstat').textContent = 'Shrinking your video… ' + Math.round(p * 100) + '%'; } }).then(function (res) {
       $('#vbar').style.width = '94%'; $('#vstat').textContent = 'Uploading ' + M.mb(res.blob.size) + '…';
       path = uid + '/' + Date.now() + '.' + res.ext;
+      var dur = res.duration ? Math.round(res.duration * 10) / 10 : null, old = S.swap && S.videos[0] ? S.videos[0] : null;
       return sb.storage.from('videos').upload(path, res.blob, { contentType: res.type, cacheControl: '31536000' }).then(function (u) {
-        if (u.error) throw new Error('Upload failed. Check your connection and try again.');
-        return sb.from('videos').insert({ user_id: uid, path: path, size_bytes: res.blob.size, duration_s: res.duration ? Math.round(res.duration * 10) / 10 : null }).select().single();
+        if (u.error) throw new Error(/row-level|policy|403|Unauthorized/i.test(u.error.message || '') ? 'Video upload is for paying members. Unlock it first.' : 'Upload failed. Check your connection and try again.');
+        return old ? sb.rpc('swap_video', { p_old: old.id, p_path: path, p_size: res.blob.size, p_dur: dur }) : sb.from('videos').insert({ user_id: uid, path: path, size_bytes: res.blob.size, duration_s: dur }).select().single();
       }).then(function (r) {
         if (r.error) {
           sb.storage.from('videos').remove([path]);
-          if (/VIDEO_LIMIT/.test(r.error.message || '')) throw new Error('Free members can have 1 highlight video. Go Premium for more.');
+          if (/UPLOAD_LOCKED/.test(r.error.message || '')) throw new Error('Video upload is for paying members. Unlock it first.');
+          if (/VIDEO_LIMIT/.test(r.error.message || '')) throw new Error('You already have a highlight video. Use Change video instead.');
           throw new Error('Could not save your video. Please try again.');
         }
-        S.videos.unshift(r.data);
+        if (old) sb.storage.from('videos').remove([old.path]);
+        S.swap = false;
         vsay(res.converted ? 'Done. Your video went from ' + M.mb(orig) + ' to ' + M.mb(res.blob.size) + '.' : 'Done. Your video is saved (' + M.mb(res.blob.size) + ').');
       });
     }).catch(function (e) { vsay(e && e.message ? e.message : 'Could not upload the video.', 'err'); })
-      .then(function () { S.busy = false; renderVideo(); });
+      .then(function () { S.busy = false; S.swap = false; return refreshVideos(); });
   });
   $('#vdel').addEventListener('click', function () {
-    var v = S.videos[0]; if (!v || !confirm('Delete your highlight video?')) return;
+    var v = S.videos[0]; if (!v || !confirm('Delete your highlight video? To upload another one you will need to pay again.')) return;
     sb.from('videos').delete().eq('id', v.id).then(function (r) {
       if (r.error) return toast('Could not delete the video.');
       sb.storage.from('videos').remove([v.path]); S.videos = S.videos.filter(function (x) { return x.id !== v.id; });
@@ -220,18 +270,27 @@
   /* ---------- advert (request only, no payment yet) ---------- */
   function asay(t, c) { var m = $('#amsg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
   function renderAdvert() {
-    var a = S.advert, live = a && a.status === 'active' && a.ends_at && new Date(a.ends_at) > new Date();
+    var a = S.advert, live = a && a.status === 'active' && a.ends_at && new Date(a.ends_at) > new Date(), price = naira(S.prices.advert || 2000);
+    $('#aprice').textContent = price;
+    $('#advbtn').textContent = S.open ? 'Advertise me · ' + price : 'Reserve my advert';
+    $('#anote').textContent = S.open ? 'You will pay securely with Paystack. Your advert goes live as soon as the payment is confirmed.' : 'Payments open very soon. Tapping this reserves your place and costs nothing. We will tell you when to pay.';
     $('#aask').hidden = !!a && (live || a.status === 'awaiting_payment'); $('#await').hidden = !(a && a.status === 'awaiting_payment'); $('#alive').hidden = !live;
+    $('#advpay').hidden = !S.open; $('#awnote').textContent = S.open ? 'Your place is reserved. Pay now to go live.' : 'Your place is reserved. Nothing has been charged.';
     if (live) $('#alivenote').textContent = 'Your advert runs until ' + new Date(a.ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.';
   }
-  $('#advbtn').addEventListener('click', function () {
-    var b = this; b.disabled = true; asay('');
+  function reserveAdvert(b) {
     sb.from('adverts').insert({ user_id: S.user.id }).select('id,status,starts_at,ends_at').single().then(function (r) {
       b.disabled = false;
       if (r.error && r.error.code !== '23505') return asay('Could not save your request. Please try again.', 'err');
       S.advert = r.data || { status: 'awaiting_payment' }; renderAdvert(); toast('Request received. We will contact you.');
     });
+  }
+  $('#advbtn').addEventListener('click', function () {
+    var b = this; b.disabled = true; asay('');
+    if (S.open) pay('advert', function () { reserveAdvert(b); }).then(function () { b.disabled = false; });
+    else reserveAdvert(b);
   });
+  $('#advpay').addEventListener('click', function () { var b = this; b.disabled = true; pay('advert').then(function () { b.disabled = false; }); });
   $('#advcancel').addEventListener('click', function () {
     if (!confirm('Cancel your advert request?')) return;
     sb.from('adverts').delete().eq('user_id', S.user.id).eq('status', 'awaiting_payment').then(function (r) {
