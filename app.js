@@ -103,6 +103,72 @@ if(sb){
   sb.auth.onAuthStateChange(function(ev,s){if(ev==='SIGNED_IN'&&s&&fromGoogle)location.replace('/dashboard')});
 }
 
+
+/* discover: name search, featured members, trending highlights */
+(function(){
+  var box=$('#discover');if(!box)return;
+  var db=window.supabase&&CFG.supabaseUrl&&CFG.supabaseAnonKey?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}):null;
+  if(!db||CFG.preview){box.hidden=true;return}
+  var COLS='username,name,avatar_url,role,sport,location';
+  function safeAv(u){return /^https:\/\/lh[0-9]+\.googleusercontent\.com\//.test(u||'')||(u||'').indexOf(CFG.supabaseUrl+'/storage/v1/object/public/avatars/')===0}
+  function mk(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e}
+  function avatar(p,cls,ph){var e;if(p.avatar_url&&safeAv(p.avatar_url)){e=mk('img',cls);e.src=p.avatar_url;e.alt='';e.loading='lazy';e.referrerPolicy='no-referrer'}else{e=mk('div',ph,(p.name||p.username||'H').trim().charAt(0).toUpperCase())}return e}
+  function memberCard(p,feat){
+    var a=mk('a','mc');a.href='/u/'+encodeURIComponent(p.username);
+    a.appendChild(avatar(p,'','mav'));
+    var d=mk('div');d.appendChild(mk('b','',p.name||p.username));
+    var sub=[p.role,p.sport].filter(Boolean).join(' · ');if(sub)d.appendChild(mk('small','',sub));
+    if(p.location)d.appendChild(mk('small','',p.location));
+    a.appendChild(d);if(feat)a.appendChild(mk('span','fb','Featured'));return a;
+  }
+  function videoTile(v,feat){
+    var p=v.profiles||{};var a=mk('a','vt');a.href='/watch?v='+encodeURIComponent(v.id);
+    a.appendChild(mk('span','play'));
+    if(feat)a.appendChild(mk('span','fb','Featured'));
+    if(p.avatar_url&&safeAv(p.avatar_url)){var i=mk('img','vav');i.src=p.avatar_url;i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';a.appendChild(i)}
+    a.appendChild(mk('b','',p.name||p.username||''));
+    var n=v.like_count||0;a.appendChild(mk('small','',[p.sport,n+(n===1?' like':' likes')].filter(Boolean).join(' · ')));
+    return a;
+  }
+  function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+
+  // featured members (paid adverts that are switched on and not expired)
+  var featIds={};
+  var pF=db.from('adverts').select('user_id,profiles('+COLS+',is_public)').eq('status','active').gt('ends_at',new Date().toISOString()).limit(20).then(function(r){
+    var rows=(r.data||[]).filter(function(x){return x.profiles&&x.profiles.is_public!==false});
+    rows.forEach(function(x){featIds[x.user_id]=1});
+    if(!rows.length)return;
+    var row=$('#featrow');shuffle(rows).forEach(function(x){row.appendChild(memberCard(x.profiles,true))});$('#feat').hidden=false;
+  },function(){});
+  // trending highlights (most liked, newest first; featured members go first)
+  pF.then(function(){
+    return db.from('videos').select('id,user_id,like_count,created_at,profiles('+COLS+')').order('like_count',{ascending:false}).order('created_at',{ascending:false}).limit(20).then(function(r){
+      var rows=(r.data||[]).filter(function(v){return v.profiles});
+      rows.sort(function(a,b){return (featIds[b.user_id]?1:0)-(featIds[a.user_id]?1:0)});
+      rows=rows.slice(0,12);if(!rows.length)return;
+      var row=$('#trendrow');rows.forEach(function(v){row.appendChild(videoTile(v,!!featIds[v.user_id]))});$('#trend').hidden=false;
+    },function(){});
+  });
+
+  // search by name (everybody, free)
+  var form=$('#srch'),q=$('#q'),res=$('#sres'),smsg=$('#smsg'),seq=0,tm=0;
+  function run(){
+    var raw=q.value.trim();res.innerHTML='';res.hidden=true;smsg.hidden=true;
+    if(raw.length<2){return}
+    var term=raw.replace(/[,()%*\\]/g,' ').replace(/_/g,'\\_').trim();if(!term)return;
+    var my=++seq;
+    db.from('profiles').select(COLS).eq('is_public',true).or('name.ilike.%'+term+'%,username.ilike.%'+term+'%').limit(24).then(function(r){
+      if(my!==seq)return;
+      if(r.error){smsg.textContent='Search is not available right now. Please try again soon.';smsg.hidden=false;return}
+      var rows=r.data||[];
+      if(!rows.length){smsg.textContent='No member found for "'+raw+'". Check the spelling or try fewer letters.';smsg.hidden=false;return}
+      rows.forEach(function(p){res.appendChild(memberCard(p,false))});res.hidden=false;
+    });
+  }
+  form.addEventListener('submit',function(e){e.preventDefault();clearTimeout(tm);run()});
+  q.addEventListener('input',function(){clearTimeout(tm);tm=setTimeout(run,350)});
+})();
+
 /* rows: filter + peek sticker */
 var rows=$$('.row'),peek=$('#peek'),peek2=$('#peek2'),wrap=$('#rows'),active=null;
 var heads=['img/v_captain.png','img/v_sprint.png','img/v_swim.png','img/v_captain2.png'];

@@ -63,7 +63,12 @@
     </div>
 
     <div class="card pcard">
-      <div id="avwrap"></div>
+      <div class="avcol">
+        <div id="avwrap"></div>
+        <button class="btn ghost s" id="photobtn" type="button">Change photo</button>
+        <button class="lnk" id="photodel" type="button" hidden>Remove photo</button>
+        <input id="photofile" type="file" accept="image/*" hidden>
+      </div>
       <div>
         <div class="pname" id="pname"></div>
         <div id="chips"></div>
@@ -79,12 +84,88 @@
       <p class="note" id="vnote"></p>
     </div>
 
+    <!-- highlight video -->
+    <div class="card" id="vcard">
+      <h2>Your highlight video</h2>
+      <p class="note" style="margin:-4px 0 14px">Upload your best highlight. Free members can add <b>1 video</b>, up to <span id="maxmb">20</span> MB and <span id="maxsec">60</span> seconds. Hólix shrinks it for you automatically, with no visible loss in quality.</p>
+      <div id="vnone">
+        <button class="btn" id="vpick" type="button">Upload highlight video</button>
+        <input id="vfile" type="file" accept="video/*" hidden>
+      </div>
+      <div id="vbusy" hidden>
+        <div class="bar"><i id="vbar"></i></div>
+        <p class="note" id="vstat">Preparing…</p>
+        <p class="note">Keep this screen open and awake until it finishes. It takes about as long as your clip.</p>
+      </div>
+      <div id="vhave" hidden>
+        <video id="vplayer" controls playsinline preload="metadata" class="vplay"></video>
+        <p class="note" id="vinfo"></p>
+        <div class="row"><a class="btn w s" id="vwatch" href="/watch">Open in watch feed</a><button class="btn ghost s" id="vdel" type="button">Delete video</button></div>
+      </div>
+      <div class="prem" id="vprem">
+        <b>Want to upload more videos?</b>
+        <span>Premium is coming soon. Tap to be told the day it opens.</span>
+        <button class="btn w s" id="premask" type="button">Notify me</button>
+      </div>
+      <p class="msg" id="vmsg" role="status" aria-live="polite"></p>
+    </div>
+
+    <!-- advert -->
+    <div class="card adv" id="acard">
+      <span class="chip">Get seen</span>
+      <h2>Advertise me · <span id="aprice">₦2,000</span></h2>
+      <p class="note" style="margin:-4px 0 12px">One-time fee. Your advert runs for <span id="adays">30</span> days.</p>
+      <ul class="perks">
+        <li>Your profile appears in <b>Featured members</b> on the Hólix home page.</li>
+        <li>Your highlight is pushed to the <b>front of Trending</b> and the watch feed.</li>
+        <li>A <b>Featured</b> badge on your profile and video.</li>
+        <li>Your name is already searchable by everyone, free.</li>
+      </ul>
+      <div id="aask">
+        <button class="btn" id="advbtn" type="button">Advertise me</button>
+        <p class="note">Payments are not open yet. Tapping this only reserves your place and costs nothing. We will tell you when to pay, and your advert goes live as soon as we confirm it.</p>
+      </div>
+      <div id="await" hidden>
+        <span class="chip o">Request received</span>
+        <p class="note" style="margin-top:0">Your place is reserved. We will contact you with payment details. Nothing has been charged.</p>
+        <button class="lnk" id="advcancel" type="button">Cancel my request</button>
+      </div>
+      <div id="alive" hidden>
+        <span class="chip">Live now</span>
+        <p class="note" style="margin-top:0" id="alivenote"></p>
+      </div>
+      <p class="msg" id="amsg" role="status" aria-live="polite"></p>
+    </div>
+
+    <!-- customer care -->
+    <div class="card" id="ccard">
+      <h2>Help &amp; customer care</h2>
+      <div class="faq">
+        <details><summary>How do I make my profile show up in search?</summary><p>Every public profile can be found by name on the Hólix home page, free. Make sure “Show my profile page to anyone with my link” is ticked in Edit profile.</p></details>
+        <details><summary>Why can I only upload one video?</summary><p>Free members have one highlight video, so pick your best one. More videos will come with Premium. Tap “Notify me” in the video card to hear when it opens.</p></details>
+        <details><summary>How does the ₦2,000 advert work?</summary><p>You pay once and your advert runs for 30 days: Featured members on the home page, front of Trending and a Featured badge. For now, tapping Advertise me reserves your place and we confirm payment with you.</p></details>
+        <details><summary>My video will not upload.</summary><p>Use a clip of 60 seconds or less and 20 MB or less. Keep the screen on while it is being shrunk. If it still fails, send us a message below and say what phone you use.</p></details>
+        <details><summary>Who can see my phone number or email?</summary><p>Nobody. They are never shown on your public page. Only you can see them.</p></details>
+        <details><summary>How do I delete my account?</summary><p>Scroll to the bottom of your dashboard and tap “Delete my profile”.</p></details>
+      </div>
+      <h3 style="color:#fff;font-size:1rem;margin:22px 0 12px">Still need help? Send us a message</h3>
+      <form class="form" id="sf" novalidate>
+        <div class="two">
+          <div class="f"><label for="s_kind">Topic</label><select id="s_kind"><option value="help">Help with my account</option><option value="payment">Advert or payment</option><option value="feedback">Feedback or idea</option></select></div>
+          <div class="f"><label for="s_sub">Subject</label><input id="s_sub" type="text" maxlength="120" placeholder="Optional"></div>
+        </div>
+        <div class="f"><label for="s_msg">Message <span class="cnt" id="scnt">0/2000</span></label><textarea id="s_msg" maxlength="2000" placeholder="Tell us what happened"></textarea></div>
+        <button class="btn" id="ssend" type="submit">Send message</button>
+        <p class="msg" id="smsg" role="status" aria-live="polite"></p>
+      </form>
+      <div id="tickets"></div>
+    </div>
+
     <div class="card">
       <h2>Coming to Hólix</h2>
-      <div class="tiles">
-        <div class="tile"><span class="chip o">Soon</span><b>Showcase your journey</b><p>Document your progress so people can follow it.</p></div>
+      <div class="tiles two">
         <div class="tile"><span class="chip o">Soon</span><b>Message people</b><p>Reach athletes, coaches, clubs and scouts directly.</p></div>
-        <div class="tile"><span class="chip o">Soon</span><b>Get discovered</b><p>Be seen by federations, clubs and scouts.</p></div>
+        <div class="tile"><span class="chip o">Soon</span><b>Premium</b><p>Upload more highlight videos.</p></div>
       </div>
     </div>
     <p class="danger"><button id="del" type="button">Delete my profile</button></p>
@@ -95,6 +176,7 @@
 
 <script src="/config.js"></script>
 <script src="/vendor/supabase.js"></script>
+<script src="/media.js"></script>
 <script src="/dashboard.js"></script>
 </body>
 </html>

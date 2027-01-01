@@ -5,7 +5,9 @@
   var USER_RE = /^[a-z0-9_]{3,30}$/;
   var sb = null;
   try { if (window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey) sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } }); } catch (e) {}
-  var S = { session: null, user: null, profile: null, phone: '', editing: false, userTouched: false };
+  var S = { session: null, user: null, profile: null, phone: '', editing: false, userTouched: false, videos: [], limit: 1, advert: null, premAsked: false, busy: false };
+  var M = window.HolixMedia || {};
+  function soft(p) { return Promise.resolve(p).then(function (r) { return r && !r.error ? r : { data: null }; }, function () { return { data: null }; }); }
   $('#yr').textContent = new Date().getFullYear();
 
   function show(id) { ['loading', 'nosess', 'onboard', 'dash'].forEach(function (k) { $('#' + k).hidden = (k !== id); }); $('#signout').hidden = !S.session; window.scrollTo(0, 0); }
@@ -42,10 +44,16 @@
     var uid = S.user.id;
     Promise.all([
       sb.from('profiles').select('*').eq('id', uid).maybeSingle(),
-      sb.from('member_private').select('phone').eq('user_id', uid).maybeSingle()
+      sb.from('member_private').select('phone').eq('user_id', uid).maybeSingle(),
+      soft(sb.from('videos').select('id,path,title,size_bytes,duration_s,like_count,created_at').eq('user_id', uid).order('created_at', { ascending: false })),
+      soft(sb.from('member_plan').select('video_limit').eq('user_id', uid).maybeSingle()),
+      soft(sb.from('adverts').select('id,status,starts_at,ends_at').eq('user_id', uid).in('status', ['awaiting_payment', 'active']).maybeSingle()),
+      soft(sb.from('premium_requests').select('user_id').eq('user_id', uid).maybeSingle())
     ]).then(function (r) {
       if (r[0].error) throw r[0].error;
       S.profile = r[0].data || null; S.phone = (r[1].data && r[1].data.phone) || '';
+      S.videos = r[2].data || []; S.limit = (r[3].data && r[3].data.video_limit) || 1;
+      S.advert = r[4].data || null; S.premAsked = !!r[5].data;
       if (S.profile) renderDash(); else openForm(false);
     }).catch(function () { $('#nosessmsg').textContent = 'We could not load your profile. Please refresh and try again.'; show('nosess'); });
   }
@@ -125,6 +133,139 @@
       }).catch(function () { toast('Welcome to Hólix! Your profile is live.'); });
   }
 
+
+  /* ---------- profile photo ---------- */
+  function folderClean(bucket, keep) {
+    return sb.storage.from(bucket).list(S.user.id, { limit: 100 }).then(function (r) {
+      var del = ((r && r.data) || []).map(function (f) { return S.user.id + '/' + f.name; }).filter(function (n) { return n !== keep; });
+      return del.length ? sb.storage.from(bucket).remove(del) : null;
+    }).catch(function () {});
+  }
+  $('#photobtn').addEventListener('click', function () { $('#photofile').click(); });
+  $('#photofile').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+    var btn = $('#photobtn'); btn.disabled = true; btn.textContent = 'Uploading…';
+    var uid = S.user.id, path = uid + '/avatar-' + Date.now() + '.jpg';
+    M.resizeImage(f, 512).then(function (blob) {
+      return sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+    }).then(function (r) {
+      if (r.error) throw new Error('Could not upload the photo. Please try again.');
+      var url = sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+      return sb.from('profiles').update({ avatar_url: url }).eq('id', uid).select().single();
+    }).then(function (r) {
+      if (r.error) throw new Error('Could not save the photo. Please try again.');
+      S.profile = r.data; folderClean('avatars', S.user.id + '/' + path.split('/')[1]); renderDash(); toast('Photo updated.');
+    }).catch(function (e) { toast(e && e.message ? e.message : 'Could not upload the photo.'); })
+      .then(function () { btn.disabled = false; btn.textContent = 'Change photo'; });
+  });
+  $('#photodel').addEventListener('click', function () {
+    sb.from('profiles').update({ avatar_url: googleAvatar() }).eq('id', S.user.id).select().single().then(function (r) {
+      if (r.error) return toast('Could not remove the photo.');
+      S.profile = r.data; folderClean('avatars', null); renderDash(); toast('Photo removed.');
+    });
+  });
+
+  /* ---------- highlight video ---------- */
+  function vsay(t, c) { var m = $('#vmsg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function renderVideo() {
+    var has = S.videos.length > 0, full = S.videos.length >= S.limit;
+    $('#vnone').hidden = full || S.busy; $('#vbusy').hidden = !S.busy;
+    $('#vhave').hidden = !has || S.busy; $('#vprem').hidden = !full || S.busy;
+    $('#premask').disabled = S.premAsked; $('#premask').textContent = S.premAsked ? "You're on the list" : 'Notify me';
+    if (has) {
+      var v = S.videos[0], pl = $('#vplayer'), u = M.videoUrl(v.path);
+      if (pl.getAttribute('data-src') !== u) { pl.setAttribute('data-src', u); pl.src = u; }
+      $('#vinfo').textContent = [v.size_bytes ? M.mb(v.size_bytes) : '', (v.like_count || 0) + ' like' + (v.like_count === 1 ? '' : 's')].filter(Boolean).join(' · ');
+      $('#vwatch').href = '/watch?v=' + encodeURIComponent(v.id);
+    }
+  }
+  $('#vpick').addEventListener('click', function () { vsay(''); $('#vfile').click(); });
+  $('#vfile').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = ''; if (!f || S.busy) return;
+    S.busy = true; vsay(''); $('#vbar').style.width = '2%'; $('#vstat').textContent = 'Shrinking your video… 0%'; renderVideo();
+    var uid = S.user.id, orig = f.size, path;
+    M.shrinkVideo(f, { onProgress: function (p) { $('#vbar').style.width = Math.max(2, Math.round(p * 90)) + '%'; $('#vstat').textContent = 'Shrinking your video… ' + Math.round(p * 100) + '%'; } }).then(function (res) {
+      $('#vbar').style.width = '94%'; $('#vstat').textContent = 'Uploading ' + M.mb(res.blob.size) + '…';
+      path = uid + '/' + Date.now() + '.' + res.ext;
+      return sb.storage.from('videos').upload(path, res.blob, { contentType: res.type, cacheControl: '31536000' }).then(function (u) {
+        if (u.error) throw new Error('Upload failed. Check your connection and try again.');
+        return sb.from('videos').insert({ user_id: uid, path: path, size_bytes: res.blob.size, duration_s: res.duration ? Math.round(res.duration * 10) / 10 : null }).select().single();
+      }).then(function (r) {
+        if (r.error) {
+          sb.storage.from('videos').remove([path]);
+          if (/VIDEO_LIMIT/.test(r.error.message || '')) throw new Error('Free members can have 1 highlight video. Go Premium for more.');
+          throw new Error('Could not save your video. Please try again.');
+        }
+        S.videos.unshift(r.data);
+        vsay(res.converted ? 'Done. Your video went from ' + M.mb(orig) + ' to ' + M.mb(res.blob.size) + '.' : 'Done. Your video is saved (' + M.mb(res.blob.size) + ').');
+      });
+    }).catch(function (e) { vsay(e && e.message ? e.message : 'Could not upload the video.', 'err'); })
+      .then(function () { S.busy = false; renderVideo(); });
+  });
+  $('#vdel').addEventListener('click', function () {
+    var v = S.videos[0]; if (!v || !confirm('Delete your highlight video?')) return;
+    sb.from('videos').delete().eq('id', v.id).then(function (r) {
+      if (r.error) return toast('Could not delete the video.');
+      sb.storage.from('videos').remove([v.path]); S.videos = S.videos.filter(function (x) { return x.id !== v.id; });
+      $('#vplayer').removeAttribute('src'); $('#vplayer').removeAttribute('data-src'); vsay(''); renderVideo(); toast('Video deleted.');
+    });
+  });
+  $('#premask').addEventListener('click', function () {
+    sb.from('premium_requests').insert({ user_id: S.user.id }).then(function (r) {
+      if (r.error && r.error.code !== '23505') return toast('Could not save that. Please try again.');
+      S.premAsked = true; renderVideo(); toast("Done. We'll tell you when Premium opens.");
+    });
+  });
+
+  /* ---------- advert (request only, no payment yet) ---------- */
+  function asay(t, c) { var m = $('#amsg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function renderAdvert() {
+    var a = S.advert, live = a && a.status === 'active' && a.ends_at && new Date(a.ends_at) > new Date();
+    $('#aask').hidden = !!a && (live || a.status === 'awaiting_payment'); $('#await').hidden = !(a && a.status === 'awaiting_payment'); $('#alive').hidden = !live;
+    if (live) $('#alivenote').textContent = 'Your advert runs until ' + new Date(a.ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.';
+  }
+  $('#advbtn').addEventListener('click', function () {
+    var b = this; b.disabled = true; asay('');
+    sb.from('adverts').insert({ user_id: S.user.id }).select('id,status,starts_at,ends_at').single().then(function (r) {
+      b.disabled = false;
+      if (r.error && r.error.code !== '23505') return asay('Could not save your request. Please try again.', 'err');
+      S.advert = r.data || { status: 'awaiting_payment' }; renderAdvert(); toast('Request received. We will contact you.');
+    });
+  });
+  $('#advcancel').addEventListener('click', function () {
+    if (!confirm('Cancel your advert request?')) return;
+    sb.from('adverts').delete().eq('user_id', S.user.id).eq('status', 'awaiting_payment').then(function (r) {
+      if (r.error) return asay('Could not cancel. Please try again.', 'err');
+      S.advert = null; renderAdvert(); toast('Request cancelled.');
+    });
+  });
+
+  /* ---------- customer care ---------- */
+  function ssay(t, c) { var m = $('#smsg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  $('#s_msg').addEventListener('input', function () { $('#scnt').textContent = this.value.length + '/2000'; });
+  $('#sf').addEventListener('submit', function (e) {
+    e.preventDefault(); ssay('');
+    var msg = val('#s_msg'); if (msg.length < 3) return ssay('Please write your message.', 'err');
+    var b = $('#ssend'); b.disabled = true;
+    sb.from('support_tickets').insert({ user_id: S.user.id, kind: $('#s_kind').value, subject: val('#s_sub') || null, message: msg }).then(function (r) {
+      b.disabled = false;
+      if (r.error) return ssay('Could not send. Please try again.', 'err');
+      $('#s_msg').value = ''; $('#s_sub').value = ''; $('#scnt').textContent = '0/2000'; ssay('Message sent. We will reply by email.'); loadTickets();
+    });
+  });
+  function loadTickets() {
+    soft(sb.from('support_tickets').select('id,kind,subject,status,created_at').eq('user_id', S.user.id).order('created_at', { ascending: false }).limit(5)).then(function (r) {
+      var box = $('#tickets'); box.innerHTML = ''; var rows = r.data || [];
+      if (rows.length) { var h = document.createElement('p'); h.className = 'note'; h.style.marginTop = '18px'; h.textContent = 'Your recent messages'; box.appendChild(h); }
+      rows.forEach(function (t) {
+        var d = document.createElement('div'); d.className = 'tk';
+        var a = document.createElement('b'); a.textContent = t.subject || ({ help: 'Help', payment: 'Advert or payment', feedback: 'Feedback', report: 'Report' }[t.kind] || 'Message');
+        var c = document.createElement('span'); c.textContent = new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + ({ open: 'Received', answered: 'Answered', closed: 'Closed' }[t.status] || t.status);
+        d.appendChild(a); d.appendChild(c); box.appendChild(d);
+      });
+    });
+  }
+
   /* ---------- dashboard ---------- */
   function renderDash() {
     var p = S.profile, first = (p.name || '').split(' ')[0];
@@ -139,6 +280,11 @@
     var u = publicUrl(p.username);
     $('#purl').textContent = u.replace(/^https?:\/\//, '');
     $('#view').href = u; $('#view').hidden = !p.is_public;
+    var custom = p.avatar_url && p.avatar_url.indexOf('/storage/v1/object/public/avatars/') > -1;
+    $('#photodel').hidden = !custom;
+    $('#maxmb').textContent = Math.round((M.MAX_UPLOAD || 20971520) / 1048576); $('#maxsec').textContent = M.MAX_SECONDS || 60;
+    $('#aprice').textContent = '₦' + Number(CFG.advertPrice || 2000).toLocaleString('en-NG'); $('#adays').textContent = CFG.advertDays || 30;
+    renderVideo(); renderAdvert(); loadTickets();
     $('#vnote').textContent = p.is_public ? 'Anyone with this link can see your name, photo, role, sport, location and bio. Your email and WhatsApp number stay private.' : 'Your profile is private. Only you can see it until you switch it to public in Edit profile.';
     show('dash');
   }
@@ -154,6 +300,7 @@
   $('#del').addEventListener('click', function () {
     if (!confirm('Delete your Hólix profile? This removes your public page and details. You can join again any time.')) return;
     var uid = S.user.id;
+    folderClean('avatars', null); folderClean('videos', null);
     Promise.all([sb.from('member_private').delete().eq('user_id', uid), sb.from('profiles').delete().eq('id', uid)]).then(function (rs) {
       if (rs.some(function (x) { return x.error; })) return toast('Could not delete. Please try again.');
       sb.auth.signOut().then(function () { location.href = '/'; });
