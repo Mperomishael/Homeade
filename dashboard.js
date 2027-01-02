@@ -13,6 +13,8 @@
   function show(id) { ['loading', 'nosess', 'onboard', 'dash'].forEach(function (k) { $('#' + k).hidden = (k !== id); }); $('#signout').hidden = !S.session; window.scrollTo(0, 0); }
   var tt;
   function toast(t) { var el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(function () { el.classList.remove('on'); }, 4200); }
+  // short technical reason, shown after the friendly message so problems can be fixed quickly
+  function why(e) { if (!e) return ''; var m = String(e.message || e.error || e).replace(/\s+/g, ' ').slice(0, 140); return ' [' + (e.code || e.statusCode || '') + (e.code || e.statusCode ? ': ' : '') + m + ']'; }
   function say(t, c) { var m = $('#fmsg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
   function meta() { return (S.user && S.user.user_metadata) || {}; }
   function googleAvatar() { var a = meta().avatar_url || meta().picture || ''; return GOOGLE_AV.test(a) ? a : null; }
@@ -110,14 +112,15 @@
           if (!edit && !retried && !S.userTouched) { row.username = (row.username.slice(0, 26) + '_' + Math.floor(100 + Math.random() * 900)); return save(row, edit, true); }
           throw new Error('That link is already taken. Please choose another.');
         }
-        throw new Error('Could not save. Please try again.');
+        throw new Error('Could not save. Please try again.' + why(r.error));
       }
       S.profile = r.data;
       var phone = val('#f_phone') || null;
       var jobs = [];
       if (phone || S.phone) jobs.push(sb.from('member_private').upsert({ user_id: uid, phone: phone }, { onConflict: 'user_id' }));
       return Promise.all(jobs).then(function (rs) {
-        if (rs.some(function (x) { return x && x.error; })) toast('Profile saved. We could not save your number, please try again.');
+        var pe = rs.filter(function (x) { return x && x.error; })[0];
+        if (pe) toast('Profile saved. We could not save your number.' + why(pe.error));
         S.phone = phone || '';
         var first = !edit;
         renderDash();
@@ -152,11 +155,11 @@
     M.resizeImage(f, 512).then(function (blob) {
       return sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
     }).then(function (r) {
-      if (r.error) throw new Error('Could not upload the photo. Please try again.');
+      if (r.error) throw new Error('Could not upload the photo.' + why(r.error));
       var url = sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
       return sb.from('profiles').update({ avatar_url: url }).eq('id', uid).select().single();
     }).then(function (r) {
-      if (r.error) throw new Error('Could not save the photo. Please try again.');
+      if (r.error) throw new Error('Could not save the photo.' + why(r.error));
       S.profile = r.data; folderClean('avatars', S.user.id + '/' + path.split('/')[1]); renderDash(); toast('Photo updated.');
     }).catch(function (e) { toast(e && e.message ? e.message : 'Could not upload the photo.'); })
       .then(function () { btn.disabled = false; btn.textContent = 'Change photo'; });
@@ -237,14 +240,14 @@
       path = uid + '/' + Date.now() + '.' + res.ext;
       var dur = res.duration ? Math.round(res.duration * 10) / 10 : null, old = S.swap && S.videos[0] ? S.videos[0] : null;
       return sb.storage.from('videos').upload(path, res.blob, { contentType: res.type, cacheControl: '31536000' }).then(function (u) {
-        if (u.error) throw new Error(/row-level|policy|403|Unauthorized/i.test(u.error.message || '') ? 'Video upload is for paying members. Unlock it first.' : 'Upload failed. Check your connection and try again.');
+        if (u.error) throw new Error(/row-level|policy|403|Unauthorized/i.test(u.error.message || '') ? 'Video upload is for paying members. Unlock it first.' : 'Upload failed. Check your connection and try again.' + why(u.error));
         return old ? sb.rpc('swap_video', { p_old: old.id, p_path: path, p_size: res.blob.size, p_dur: dur }) : sb.from('videos').insert({ user_id: uid, path: path, size_bytes: res.blob.size, duration_s: dur }).select().single();
       }).then(function (r) {
         if (r.error) {
           sb.storage.from('videos').remove([path]);
           if (/UPLOAD_LOCKED/.test(r.error.message || '')) throw new Error('Video upload is for paying members. Unlock it first.');
           if (/VIDEO_LIMIT/.test(r.error.message || '')) throw new Error('You already have a highlight video. Use Change video instead.');
-          throw new Error('Could not save your video. Please try again.');
+          throw new Error('Could not save your video.' + why(r.error));
         }
         if (old) sb.storage.from('videos').remove([old.path]);
         S.swap = false;
