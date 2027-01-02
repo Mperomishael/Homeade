@@ -5,7 +5,7 @@ const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;'
 const setMeta = (html, attr, key, val) => html.replace(new RegExp('(<meta ' + attr + '="' + key + '" content=")[^"]*(")'), '$1' + esc(val) + '$2');
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'holix.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'holix-seven.vercel.app';
   const origin = (process.env.SITE_URL || 'https://' + host).replace(/\/$/, '');
   const username = String((req.query && req.query.username) || '').toLowerCase();
   let html;

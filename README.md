@@ -52,7 +52,7 @@ Uploads and adverts are paid. Set these in Vercel, Settings, Environment Variabl
 - `SUPABASE_SERVICE_ROLE_KEY` (secret)
 - `PRICE_UPLOAD_NGN` (whole naira, required; payments stay closed until it is set)
 - `PRICE_REPLACE_NGN` (default 1000) and `PRICE_ADVERT_NGN` (default 2000)
-- `SITE_URL` (https://holix.vercel.app now, https://holix.com.ng later)
+- `SITE_URL` (https://holix-seven.vercel.app now, https://holix.com.ng later)
 
 In Paystack, set the webhook URL to `https://<your site>/api/paystack-webhook` and set the business name to "Hólix Sports Ecosystem" (that is the name members see at checkout).
 Until payments are open, unlock a member by hand: `select public.grant_upload('their_username');` in the Supabase SQL Editor.

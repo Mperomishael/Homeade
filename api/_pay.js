@@ -14,7 +14,7 @@ function isOpen() {
 function siteUrl(req) {
   const e = (process.env.SITE_URL || '').replace(/\/$/, '');
   if (e) return e;
-  const host = (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'holix.vercel.app';
+  const host = (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'holix-seven.vercel.app';
   return 'https://' + host;
 }
 async function userFromToken(req) {
