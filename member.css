@@ -106,3 +106,20 @@ h1 em{font-style:normal;color:var(--acc)}
   .card{padding:22px;border-radius:24px}
   .mh-r .btn.w{display:none}
 }
+
+/* admin (/sheisholix) */
+.adm .tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 14px;-webkit-overflow-scrolling:touch}
+.adm .tabs button{flex:none;border:0;border-radius:999px;background:var(--navy2);color:var(--paper);font:700 .88rem Inter,sans-serif;padding:11px 16px;cursor:pointer}
+.adm .tabs button.on{background:var(--acc);color:#07230f}
+.adm .tabs .n{display:inline-block;background:#ff5a5a;color:#fff;border-radius:99px;font-size:.72rem;padding:2px 7px;margin-left:6px}
+.adm .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.adm .stat{background:var(--navy);border-radius:20px;padding:16px}
+.adm .stat b{display:block;font-size:1.7rem;color:#fff;letter-spacing:-.03em}.adm .stat span{color:var(--mu);font-size:.82rem}
+.adm .item{border-top:1px solid rgba(255,255,255,.1);padding:14px 0}.adm .item:first-child{border-top:0}
+.adm .item h3{color:#fff;font-size:1rem;margin-bottom:4px;word-break:break-word}
+.adm .item p{color:var(--mu);font-size:.88rem;margin:2px 0;word-break:break-word}
+.adm .item .msgtxt{color:var(--paper);white-space:pre-wrap;margin:8px 0}
+.adm .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.adm .search{display:flex;gap:10px;margin-bottom:14px}
+.adm .search input{flex:1;min-width:0;border:0;border-radius:999px;background:var(--paper);color:var(--navy);font:500 1rem Inter,sans-serif;padding:14px 18px;outline:none}
+.adm video{width:100%;max-height:50vh;border-radius:16px;background:#000;margin-top:8px}

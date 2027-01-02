@@ -421,3 +421,170 @@ revoke execute on function public.grant_upload(text, int) from public, anon, aut
 -- Unlock with 3 credits:          select public.grant_upload('their_username', 3);
 -- See payments:                   select created_at, reference, purpose, amount_ngn, status from public.payments order by created_at desc;
 -- Members who already uploaded a video before this lock keep it; they need a payment to change it.
+
+
+-- =====================================================================================================
+-- PART 4 (2 Jan): ADMIN at /sheisholix. Only people listed in public.admins can use it. The check is done
+-- inside the database on every call, so a hidden address is a convenience, not the security.
+-- After running this file, make yourself admin (sign in on the site once first), in the SQL Editor:
+--   insert into public.admins (user_id) select id from auth.users where email = 'your-google-email@gmail.com';
+-- =====================================================================================================
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.admins enable row level security;
+revoke all on public.admins from anon, authenticated;
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.admins a where a.user_id = (select auth.uid()));
+$$;
+revoke execute on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated;
+
+-- Admin may remove any member's photo or video file (moderation).
+drop policy if exists "admin deletes media" on storage.objects;
+create policy "admin deletes media" on storage.objects for delete to authenticated
+  using (bucket_id in ('videos','avatars') and public.is_admin());
+
+create or replace function public.admin_stats() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select case when public.is_admin() then jsonb_build_object(
+    'members', (select count(*) from public.profiles),
+    'public_members', (select count(*) from public.profiles where is_public),
+    'videos', (select count(*) from public.videos),
+    'video_mb', (select round(coalesce(sum(size_bytes),0) / 1048576.0, 1) from public.videos),
+    'adverts_active', (select count(*) from public.adverts where status = 'active' and ends_at > now()),
+    'adverts_waiting', (select count(*) from public.adverts where status = 'awaiting_payment'),
+    'tickets_open', (select count(*) from public.support_tickets where status = 'open'),
+    'reports_open', (select count(*) from public.support_tickets where status = 'open' and kind = 'report'),
+    'paid_ngn', (select coalesce(sum(amount_ngn),0) from public.payments where status = 'paid'),
+    'premium_waiting', (select count(*) from public.premium_requests)
+  ) else null end;
+$$;
+
+create or replace function public.admin_members(p_q text default '', p_limit int default 60)
+returns table (id uuid, username text, name text, email text, role text, sport text, is_public boolean, created_at timestamptz, credits int, video_limit int, videos int, advert text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.username, p.name, u.email::text, p.role, p.sport, p.is_public, p.created_at,
+         coalesce(mp.upload_credits, 0), coalesce(mp.video_limit, 1),
+         (select count(*)::int from public.videos v where v.user_id = p.id),
+         (select a.status from public.adverts a where a.user_id = p.id and a.status in ('awaiting_payment','active') limit 1)
+  from public.profiles p join auth.users u on u.id = p.id left join public.member_plan mp on mp.user_id = p.id
+  where public.is_admin()
+    and (coalesce(p_q, '') = '' or p.username ilike '%' || p_q || '%' or p.name ilike '%' || p_q || '%' or u.email ilike '%' || p_q || '%')
+  order by p.created_at desc limit least(greatest(p_limit, 1), 200);
+$$;
+
+create or replace function public.admin_adverts()
+returns table (id uuid, user_id uuid, status text, created_at timestamptz, starts_at timestamptz, ends_at timestamptz, paid_ref text, username text, name text, email text)
+language sql stable security definer set search_path = '' as $$
+  select a.id, a.user_id, a.status, a.created_at, a.starts_at, a.ends_at, a.paid_ref, p.username, p.name, u.email::text
+  from public.adverts a join public.profiles p on p.id = a.user_id join auth.users u on u.id = a.user_id
+  where public.is_admin() order by (a.status = 'awaiting_payment') desc, (a.status = 'active') desc, a.created_at desc limit 200;
+$$;
+
+create or replace function public.admin_videos(p_limit int default 60)
+returns table (id uuid, user_id uuid, path text, like_count int, size_bytes bigint, created_at timestamptz, username text, name text)
+language sql stable security definer set search_path = '' as $$
+  select v.id, v.user_id, v.path, v.like_count, v.size_bytes, v.created_at, p.username, p.name
+  from public.videos v join public.profiles p on p.id = v.user_id
+  where public.is_admin() order by v.created_at desc limit least(greatest(p_limit, 1), 200);
+$$;
+
+create or replace function public.admin_payments(p_limit int default 60)
+returns table (id uuid, reference text, purpose text, amount_ngn int, status text, created_at timestamptz, paid_at timestamptz, username text, email text)
+language sql stable security definer set search_path = '' as $$
+  select y.id, y.reference, y.purpose, y.amount_ngn, y.status, y.created_at, y.paid_at, p.username, u.email::text
+  from public.payments y left join public.profiles p on p.id = y.user_id left join auth.users u on u.id = y.user_id
+  where public.is_admin() order by y.created_at desc limit least(greatest(p_limit, 1), 200);
+$$;
+
+create or replace function public.admin_tickets(p_status text default null)
+returns table (id uuid, kind text, subject text, message text, status text, video_id uuid, created_at timestamptz, username text, email text)
+language sql stable security definer set search_path = '' as $$
+  select t.id, t.kind, t.subject, t.message, t.status, t.video_id, t.created_at, p.username, u.email::text
+  from public.support_tickets t left join public.profiles p on p.id = t.user_id left join auth.users u on u.id = t.user_id
+  where public.is_admin() and (p_status is null or t.status = p_status)
+  order by (t.status = 'open') desc, t.created_at desc limit 200;
+$$;
+
+-- Actions (each one refuses anyone who is not an admin)
+create or replace function public.admin_grant_upload(p_user uuid, p_credits int default 1) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  insert into public.member_plan (user_id, upload_credits) values (p_user, p_credits)
+  on conflict (user_id) do update set upload_credits = greatest(public.member_plan.upload_credits + p_credits, 0);
+  return 'ok';
+end $$;
+
+create or replace function public.admin_set_video_limit(p_user uuid, p_limit int) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  insert into public.member_plan (user_id, video_limit, plan) values (p_user, greatest(p_limit, 1), case when p_limit > 1 then 'premium' else 'free' end)
+  on conflict (user_id) do update set video_limit = greatest(p_limit, 1), plan = case when p_limit > 1 then 'premium' else 'free' end;
+  return 'ok';
+end $$;
+
+create or replace function public.admin_activate_advert(p_user uuid, p_days int default 30, p_ref text default 'admin') returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if exists (select 1 from public.adverts where user_id = p_user and status = 'active') then
+    update public.adverts set ends_at = greatest(ends_at, now()) + make_interval(days => p_days), paid_ref = p_ref where user_id = p_user and status = 'active';
+  elsif exists (select 1 from public.adverts where user_id = p_user and status = 'awaiting_payment') then
+    update public.adverts set status = 'active', starts_at = now(), ends_at = now() + make_interval(days => p_days), paid_ref = p_ref where user_id = p_user and status = 'awaiting_payment';
+  else
+    insert into public.adverts (user_id, status, starts_at, ends_at, paid_ref) values (p_user, 'active', now(), now() + make_interval(days => p_days), p_ref);
+  end if;
+  return 'ok';
+end $$;
+
+create or replace function public.admin_end_advert(p_id uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  update public.adverts set status = case when status = 'awaiting_payment' then 'cancelled' else 'expired' end, ends_at = least(coalesce(ends_at, now()), now()) where id = p_id and status in ('awaiting_payment','active');
+  return 'ok';
+end $$;
+
+create or replace function public.admin_set_public(p_user uuid, p_public boolean) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  update public.profiles set is_public = p_public where id = p_user;
+  return 'ok';
+end $$;
+
+create or replace function public.admin_delete_video(p_id uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare pth text;
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  delete from public.videos where id = p_id returning path into pth;
+  return pth;
+end $$;
+
+create or replace function public.admin_set_ticket(p_id uuid, p_status text) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if p_status not in ('open','answered','closed') then raise exception 'BAD_STATUS'; end if;
+  update public.support_tickets set status = p_status where id = p_id;
+  return 'ok';
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'admin_stats()','admin_members(text,int)','admin_adverts()','admin_videos(int)','admin_payments(int)','admin_tickets(text)',
+    'admin_grant_upload(uuid,int)','admin_set_video_limit(uuid,int)','admin_activate_advert(uuid,int,text)','admin_end_advert(uuid)',
+    'admin_set_public(uuid,boolean)','admin_delete_video(uuid)','admin_set_ticket(uuid,text)'] loop
+    execute format('revoke execute on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;

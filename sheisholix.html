@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hólix admin</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#1c2049">
+<link rel="icon" href="/img/logo.png">
+<link rel="stylesheet" href="/member.css">
+</head>
+<body>
+<header class="mh">
+  <a href="/" class="mlogo" aria-label="Hólix home"><img src="/img/logo.png" alt="Hólix"></a>
+  <div class="mh-r"><button class="btn ghost s" id="signout" type="button" hidden>Sign out</button></div>
+</header>
+<main class="wrap adm">
+  <div id="loading" class="state">Loading…</div>
+  <div id="login" class="state" hidden>
+    <h1>Admin sign-in</h1>
+    <p>Sign in with the Google account that manages Hólix.</p>
+    <button class="btn" id="gbtn" type="button">Continue with Google</button>
+  </div>
+  <div id="denied" class="state" hidden>
+    <h1>Page <em>not found.</em></h1>
+    <p>This page does not exist.</p>
+    <a class="btn" href="/">Go to Hólix</a>
+  </div>
+  <div id="app" hidden>
+    <div class="tabs" id="tabs"></div>
+    <div id="view"></div>
+  </div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script src="/config.js"></script>
+<script src="/vendor/supabase.js"></script>
+<script src="/sheisholix.js"></script>
+</body>
+</html>
