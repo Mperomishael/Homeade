@@ -55,7 +55,8 @@
       <div class="f"><label for="f_name">Full name</label><input id="f_name" type="text" maxlength="120" autocomplete="name" required></div>
       <div class="f"><label for="f_user">Your Hólix link</label>
         <div class="pre"><span id="prefix">holix.com.ng/u/</span><input id="f_user" type="text" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false" required></div>
-        <p class="hint">Letters, numbers and underscores. 3 to 30 characters.</p></div>
+        <p class="hint">Letters, numbers and underscores. 3 to 30 characters.</p>
+        <p class="hint" id="userwarn" hidden>Changing this changes your profile link. Links you already shared will stop working.</p></div>
       <div class="two">
         <div class="f"><label for="f_role">I am a…</label>
           <select id="f_role" required><option value="">Choose one</option><option>Athlete</option><option>Coach</option><option>Federation</option><option>Club or scout</option><option>Videographer</option><option>Photographer</option><option>Nutritionist</option><option>Event organizer</option><option>Fan or supporter</option><option>Other</option></select></div>
@@ -91,7 +92,7 @@
         <div id="chips"></div>
         <p class="meta" id="pmeta"></p>
         <p class="bio" id="pbio"></p>
-        <div class="row"><button class="btn w s" id="edit" type="button">Edit profile</button></div>
+        <div class="row"><button class="btn w s" id="edit" type="button">Edit profile or username</button></div>
       </div>
     </div>
 

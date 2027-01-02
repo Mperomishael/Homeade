@@ -68,6 +68,7 @@
     var name = p.name || md.full_name || md.name || '';
     $('#f_name').value = name;
     $('#f_user').value = p.username || slug(name);
+    $('#prefix').textContent = location.host + '/u/'; $('#userwarn').hidden = !S.editing;
     $('#f_role').value = p.role || pend.role || '';
     $('#f_sport').value = p.sport || '';
     $('#f_loc').value = p.location || '';
